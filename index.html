@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Só scripts desta app e nenhum pedido de rede a partir da página: os dados chegam por um ficheiro
+       escolhido no telemóvel. (Sem default-src 'none', que impedia o Chrome de instalar a app.) -->
+  <meta http-equiv="Content-Security-Policy"
+        content="script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#c4c9b0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c2019" media="(prefers-color-scheme: dark)">
+  <title>Ledger móvel</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main id="app">
+    <!-- ecrã de desbloqueio -->
+    <section id="lock" class="screen" hidden>
+      <div class="brand">
+        <span class="mark big">L</span>
+        <p class="hello">Ledger móvel</p>
+        <h1 class="title">O orçamento que resta, <s>sempre</s> à mão.</h1>
+      </div>
+      <div class="rule"></div>
+      <div class="panel">
+        <ol class="steps">
+          <li>No Ledger do computador, em <b>Listas → Telemóvel</b>, escolha uma pasta do Google Drive e defina a frase-passe.</li>
+          <li>Aqui, toque em <b>Abrir ficheiro</b> e escolha <b>Ledger-movel.lgm</b> no Drive.</li>
+        </ol>
+        <button id="pick" class="btn primary" type="button"><span data-i="folder"></span>Abrir ficheiro</button>
+        <p id="fileinfo" class="small muted" hidden></p>
+        <form id="unlock" hidden>
+          <label class="field">
+            <span class="cap">Frase-passe</span>
+            <input id="pass" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+          </label>
+          <label class="check"><input id="remember" type="checkbox"> Lembrar neste telemóvel</label>
+          <p class="small muted">Se lembrar, quem tiver o telemóvel desbloqueado consegue abrir a app. A frase-passe nunca é guardada.</p>
+          <button class="btn primary" type="submit"><span data-i="shield"></span>Desbloquear</button>
+        </form>
+        <p id="lockmsg" class="msg" hidden></p>
+        <button id="forget" class="btn" type="button" hidden>Apagar os dados deste telemóvel</button>
+      </div>
+      <p class="foot small muted">Sem contas nem rede: os dados vêm cifrados num ficheiro e só são decifrados neste telemóvel.</p>
+      <p class="foot"><button class="link upd" type="button">Procurar atualização da app</button></p>
+    </section>
+
+    <!-- painel: páginas lado a lado (deslizar para mudar) e separadores em baixo -->
+    <section id="dash" class="screen" hidden>
+      <header class="top">
+        <span class="mark">L</span>
+        <div class="actions">
+          <button class="round" id="btn-private" type="button" aria-label="Ocultar valores"><span data-i="eye"></span></button>
+          <button class="round" id="btn-refresh" type="button" aria-label="Abrir ficheiro mais recente"><span data-i="reload"></span></button>
+          <button class="round" id="btn-lock" type="button" aria-label="Bloquear"><span data-i="shield"></span></button>
+        </div>
+      </header>
+
+      <div class="pager" id="pager">
+        <!-- 1. o mês -->
+        <div class="page" data-title="Mês">
+          <p class="hello" id="hello">Olá</p>
+          <h1 class="title">O seu extrato de <s>hoje</s> <span id="month">—</span></h1>
+          <p id="stale" class="banner" hidden></p>
+          <div class="rule"></div>
+          <button class="spent tap" id="tap-spent" type="button" aria-label="Detalhes do gasto">
+            <span class="spent-box">
+              <span class="dots" aria-hidden="true">··</span>
+              <span class="cap">Gasto</span>
+              <span class="spent-line"><span class="money" id="spent">—</span><span class="money" id="budget">—</span></span>
+            </span>
+            <span class="ticks" id="day-ticks" title="Dias do mês: os traços altos já passaram"></span>
+          </button>
+          <p class="big money" id="left">—</p>
+          <p class="cap" id="left-label">Disponível</p>
+          <div class="facts">
+            <div><p class="cap">Por dia</p><p class="fv money" id="perday">—</p></div>
+            <div><p class="cap">Ritmo</p><p class="fv" id="pace">—</p></div>
+            <div><p class="cap">Atualizado</p><p class="fv" id="updated">—</p></div>
+          </div>
+          <div class="band tap" id="tap-year" role="button" tabindex="0" aria-label="Detalhes do resto do ano">
+            <span class="round light" aria-hidden="true"><span data-i="arrow"></span></span>
+            <div class="band-foot">
+              <div>
+                <p class="big on-band money" id="year-pm">—</p>
+                <p class="cap on-band" id="year-label">Até dezembro, por mês</p>
+              </div>
+              <div class="ticks on-band" id="month-ticks"></div>
+            </div>
+            <p class="band-sub" id="year-sub"></p>
+          </div>
+          <div class="strip"><span id="strip-text">—</span><i id="strip-fill"></i></div>
+          <p class="hint">Deslize para o lado para ver o resumo, os grupos e os movimentos</p>
+        </div>
+
+        <!-- 2. resumo: cartões empilhados, cada um abre os detalhes -->
+        <div class="page" data-title="Resumo">
+          <h2 class="ptitle">Este mês</h2>
+          <p class="small muted">Toque num cartão para ver os detalhes.</p>
+          <div class="stack" id="stack"></div>
+        </div>
+
+        <!-- 3. grupos -->
+        <div class="page" data-title="Grupos">
+          <h2 class="ptitle">O que resta por grupo</h2>
+          <p class="small muted">Toque num grupo para ver as categorias.</p>
+          <div class="list" id="groups"></div>
+        </div>
+
+        <!-- 4. movimentos -->
+        <div class="page" data-title="Movimentos">
+          <h2 class="ptitle">Movimentos do mês</h2>
+          <p class="small muted">Toque num movimento para ver os detalhes.</p>
+          <div class="list" id="recent"></div>
+          <p class="foot small muted" id="foot">Só leitura · dados cifrados · notas não incluídas</p>
+          <p class="foot"><button class="link upd" type="button">Procurar atualização da app</button></p>
+        </div>
+      </div>
+      <nav class="tabs" id="tabs" aria-label="Páginas"></nav>
+    </section>
+  </main>
+
+  <!-- painel de detalhes (desliza de baixo; fecha a tocar fora, a arrastar para baixo ou com o botão Voltar) -->
+  <div class="sheet-wrap" id="sheet" hidden>
+    <div class="backdrop" id="sheet-bg"></div>
+    <div class="sheet" id="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="grab" id="sheet-grab"><i></i></div>
+      <div class="sheet-head">
+        <h2 id="sheet-title">—</h2>
+        <button class="round" id="sheet-close" type="button" aria-label="Fechar"><span data-i="close"></span></button>
+      </div>
+      <div class="sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span></div>
+  <input id="file" type="file" hidden>
+  <script src="app.js"></script>
+</body>
+</html>
