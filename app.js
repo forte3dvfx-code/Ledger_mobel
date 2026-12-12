@@ -27,7 +27,7 @@
   const eur0 = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
   const eur2 = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 });
 
-  const APP_VERSION = 'v6';   // igual a VERSION em sw.js
+  const APP_VERSION = 'v7';   // igual a VERSION em sw.js
   let data = null;          // conteúdo decifrado (só em memória)
   let sessionKey = null;    // { key, salt } usada nesta sessão
   let pending = null;       // ficheiro escolhido à espera da frase-passe
@@ -196,7 +196,8 @@
     data = null;
     $('groups').replaceChildren();
     $('recent').replaceChildren();
-    $('stack').replaceChildren();
+    for (const id of ['stack', 'annual-stack', 'annual-months', 'goals']) $(id).replaceChildren();
+    $('annual-title').textContent = 'O ano';
     for (const id of ['month', 'updated', 'left', 'spent', 'budget', 'perday', 'pace', 'year-pm', 'year-sub', 'strip-text', 'foot']) {
       $(id).textContent = '—';
     }
@@ -281,11 +282,11 @@
     // ---- cartões empilhados: rendimentos, despesas, património (ficheiros antigos não têm alguns campos)
     const stack = $('stack');
     stack.replaceChildren();
-    const card = (k, title, sub, value, prefix, sheet) => {
+    const card = (k, title, sub, value, prefix, sheet, arg, box = stack) => {
       const c = el('div', `sc ${k} tap`);
       c.setAttribute('role', 'button');
       c.tabIndex = 0;
-      onTap(c, () => openSheet(sheet));
+      onTap(c, () => openSheet(sheet, arg));
       c.appendChild(el('p', 't', title));
       const v = el('p', 'v money');
       v.append(priv ? '•••' : eur0.format(value).replace(/\s?€/, ''));
@@ -294,7 +295,7 @@
       const more = el('p', 'more', 'Ver detalhes');
       more.appendChild(icon('right'));
       c.appendChild(more);
-      stack.appendChild(c);
+      box.appendChild(c);
       return c;
     };
     if (d.income != null) {
@@ -307,6 +308,8 @@
       const ch = w.change == null ? '' : ` · ${w.change >= 0 ? '+' : '−'}${money(Math.abs(w.change))}`;
       card('k3', 'Património', `${monthLabel(w.month)}${ch}`, w.total, '€', 'wealth');
     }
+
+    renderAnnual(d, card);
 
     // ---- grupos
     const gl = $('groups');
@@ -372,7 +375,7 @@
       row.appendChild(tile(r.i, r.g));
       const body = el('div', 'body');
       body.appendChild(el('div', 'name', r.c));
-      const sub = el('div', 'sub', r.s ? 'Pagamento repartido' : '');
+      const sub = el('div', 'sub', [r.s ? 'Pagamento repartido' : '', r.m || ''].filter(Boolean).join(' · '));
       if (r.s) sub.appendChild(el('span', 'badge', `${r.s[0]}/${r.s[1]}`));
       body.appendChild(sub);
       row.appendChild(body);
@@ -388,6 +391,62 @@
     show('dash');
     setTab(curPage);
     if (sheetKind) fillSheet(sheetKind, sheetArg);   // painel aberto acompanha a privacidade / novo ficheiro
+  }
+
+  // ---------------------------------------------------------------- o ano, metas e projetos
+  const signed = (v) => `${v >= 0 ? '+' : '−'}${money(Math.abs(v))}`;
+  const dateLabel = (iso) => `${Number(iso.slice(8, 10))} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+  function goalText(g) {
+    if (g.have == null) return 'Escolha outro saldo para esta meta no Ledger';
+    if (g.done) return g.k === 'meta' ? 'Meta atingida' : 'Dinheiro todo posto de parte';
+    const left = `Faltam ${money(Math.max(0, g.want - g.have))}`;
+    if (g.late) return `${left} · a data já passou`;
+    return g.per ? `${left} · ${money(g.per)}/mês até ${dateLabel(g.date)}` : `${left} · sem data`;
+  }
+  function renderAnnual(d, card) {
+    const a = d.annual;
+    const box = $('annual-stack');
+    for (const id of ['annual-stack', 'annual-months', 'goals']) $(id).replaceChildren();
+    $('annual-more').hidden = !a;
+    $('annual-title').textContent = a ? String(a.y) : 'O ano';
+    // ficheiros feitos por uma versão anterior do Ledger não trazem o ano
+    $('annual-sub').textContent = a ? 'Totais desde janeiro. Toque num cartão para ver os detalhes.'
+      : 'Este ficheiro ainda não traz os totais do ano. Abra o Ledger atualizado no computador e depois toque em ↻ para abrir o ficheiro novo.';
+    if (!a) return;
+    const per = (v) => (a.n ? `Média ${money(v / a.n)}/mês` : '');
+    const rate = a.saved >= 0 && a.income > 0 && !priv ? `${Math.round((a.saved / a.income) * 100)} % do que recebeu` : 'Recebido menos gasto';
+    card('k1', a.saved >= 0 ? `Poupou em ${a.y}` : `Gastou a mais em ${a.y}`, rate, Math.abs(a.saved), '€', 'annual', 'saved', box);
+    card('k2', `Recebido em ${a.y}`, per(a.income), a.income, '€', 'annual', 'income', box);
+    card('k3', `Gasto em ${a.y}`, per(a.spent), a.spent, '€', 'annual', 'spent', box);
+    if (a.months.some((x) => x.v !== 0)) card('k1', `Investido em ${a.y}`, per(a.invested), a.invested, '€', 'annual', 'invested', box);
+
+    const ml = $('annual-months');
+    const rows = a.months.filter((x) => x.i !== 0 || x.e !== 0).reverse();
+    const max = Math.max(1, ...rows.map((x) => Math.max(x.i, x.e)));
+    for (const x of rows) {
+      const r = el('div', 'row');
+      const b = el('div', 'body');
+      b.append(el('div', 'name', cap(MONTHS[Number(x.m.slice(5, 7)) - 1])), bar(x.e / max, 4, null),
+        el('div', 'sub', `recebido ${money(x.i)} · gasto ${money(x.e)}`));
+      r.append(b, el('span', `amt ${x.i >= x.e ? 'good' : 'bad'}`, signed(x.i - x.e)));
+      ml.appendChild(r);
+    }
+    if (!rows.length) ml.appendChild(el('div', 'empty', 'Ainda não há movimentos este ano.'));
+
+    const gl = $('goals');
+    (d.goals || []).forEach((g, k) => {
+      const r = el('div', 'row tap');
+      r.setAttribute('role', 'button');
+      r.tabIndex = 0;
+      onTap(r, () => openSheet('goal', g));
+      const b = el('div', 'body');
+      b.append(el('div', 'name', g.n), bar(g.have == null ? 0 : Math.min(1, g.have / g.want), k, null),
+        el('div', `sub${g.late ? ' bad' : ''}`, goalText(g)));
+      r.append(tile(g.i, k), b, el('span', `amt${g.done ? ' good' : ''}`,
+        g.have == null ? '—' : `${Math.floor(Math.max(0, Math.min(1, g.have / g.want)) * 100)} %`));
+      gl.appendChild(r);
+    });
+    if (!(d.goals || []).length) gl.appendChild(el('div', 'empty', 'Ainda não há metas nem projetos com custo. Crie-os no Ledger, em Orçamento.'));
   }
 
   // ---------------------------------------------------------------- páginas (deslizar) e separadores
@@ -533,6 +592,48 @@
         body.appendChild(chart(w.history.map((x) => ({ v: x.t, t: monthLabel(x.m), l: MON[Number(x.m.slice(5, 7)) - 1].charAt(0).toUpperCase() }))));
       }
       body.appendChild(el('p', 'note', 'Valores do último mês atualizado no Ledger (Património). Sem cotações ao vivo.'));
+    } else if (kind === 'annual') {
+      const a = d.annual;
+      const key = { saved: null, income: 'i', spent: 'e', invested: 'v' }[arg];
+      const names = { saved: a.saved >= 0 ? 'Poupou' : 'Gastou a mais', income: 'Recebido', spent: 'Gasto', invested: 'Investido' };
+      title = `${names[arg]} em ${a.y}`;
+      body.append(big(arg === 'saved' ? Math.abs(a.saved) : a[arg], arg === 'saved' && a.saved < 0), el('p', 'cap', 'De janeiro até hoje'));
+      if (arg === 'saved') {
+        body.append(kvRow('Recebido', money(a.income)), kvRow('Gasto', money(a.spent)),
+          kvRow('Taxa de poupança', a.income > 0 ? `${Math.round((a.saved / a.income) * 100)} %` : '—', a.saved >= 0 ? 'good' : 'bad'));
+      } else if (a.n) body.appendChild(kvRow('Média por mês', money(a[arg] / a.n)));
+      if (a.prev) body.appendChild(kvRow(`Mesmo período de ${a.y - 1}`, money(a.prev[arg])));
+      if (arg === 'spent' && a.projects) body.append(kvRow('Do orçamento', money(a.budgetSpent)), kvRow('Projetos', money(a.projects)));
+      h('Por mês');
+      body.appendChild(chart(a.months.map((x) => ({ v: key ? x[key] : x.i - x.e, t: monthLabel(x.m),
+        l: MON[Number(x.m.slice(5, 7)) - 1].charAt(0).toUpperCase() }))));
+      if (arg === 'income' && a.sources.length) {
+        h('Por fonte');
+        for (const s of a.sources) body.appendChild(kvRow(s.n, money(s.v)));
+      }
+      if (arg === 'spent' && a.groups.length) {
+        h('Por grupo');
+        for (const g of a.groups) {
+          const row = el('div', 'row');
+          const b = el('div', 'body');
+          b.append(el('div', 'name', g.n), bar(a.spent > 0 ? g.v / a.spent : 0, g.c, null));
+          row.append(tile(g.i, g.c), b, el('span', 'amt', money(g.v)));
+          body.appendChild(row);
+        }
+      }
+      if (arg === 'saved' || arg === 'spent') body.appendChild(el('p', 'note', 'O gasto inclui os projetos. Os pagamentos anuais contam repartidos pelos meses. O que investiu não é gasto.'));
+    } else if (kind === 'goal') {
+      const g = arg;
+      title = g.n;
+      body.append(big(g.want), el('p', 'cap', g.k === 'meta' ? 'Quanto quer atingir' : 'Quanto custa o projeto'));
+      if (g.have != null) {
+        body.append(kvRow(g.k === 'meta' ? 'Já tem' : 'Posto de parte', money(g.have)),
+          kvRow('Falta', money(Math.max(0, g.want - g.have)), g.done ? 'good' : null));
+      }
+      body.append(kvRow('Até quando', g.date ? dateLabel(g.date) : 'sem data', g.late ? 'bad' : null));
+      if (g.per) body.appendChild(kvRow('Por mês', money(g.per)));
+      if (g.spent) body.appendChild(kvRow('Já gasto no projeto', money(g.spent)));
+      body.appendChild(el('p', 'note', g.have == null ? `${goalText(g)}.` : 'O valor por mês não conta com valorização nem juros.'));
     } else if (kind === 'year') {
       const yr = d.year;
       title = 'Resto do ano';
@@ -550,6 +651,7 @@
       title = r.c;
       body.append(big(r.a, false), el('p', 'cap', dayLabel(r.d)));
       body.append(kvRow('Categoria', r.c), kvRow('Grupo', r.gn || '—'));
+      if (r.m) body.appendChild(kvRow('Pago com', r.m));
       if (r.s) body.appendChild(kvRow('Pagamento repartido', `parcela ${r.s[0]} de ${r.s[1]}`));
       body.appendChild(el('p', 'note', 'As notas das despesas não vêm para o telemóvel.'));
     }

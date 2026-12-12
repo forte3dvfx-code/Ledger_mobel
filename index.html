@@ -94,24 +94,37 @@
             <p class="band-sub" id="year-sub"></p>
           </div>
           <div class="strip"><span id="strip-text">—</span><i id="strip-fill"></i></div>
-          <p class="hint">Deslize para o lado para ver o resumo, os grupos e os movimentos</p>
+          <p class="hint">Deslize para o lado para ver o ano, o resumo, os grupos e os movimentos</p>
         </div>
 
-        <!-- 2. resumo: cartões empilhados, cada um abre os detalhes -->
+        <!-- 2. o ano: totais, mês a mês, metas e projetos -->
+        <div class="page" data-title="Ano">
+          <h2 class="ptitle" id="annual-title">O ano</h2>
+          <p class="small muted" id="annual-sub">Toque num cartão para ver os detalhes.</p>
+          <div class="stack" id="annual-stack"></div>
+          <div id="annual-more">
+            <p class="sub-h">Mês a mês</p>
+            <div class="list" id="annual-months"></div>
+            <p class="sub-h">Metas e projetos</p>
+            <div class="list" id="goals"></div>
+          </div>
+        </div>
+
+        <!-- 3. resumo: cartões empilhados, cada um abre os detalhes -->
         <div class="page" data-title="Resumo">
           <h2 class="ptitle">Este mês</h2>
           <p class="small muted">Toque num cartão para ver os detalhes.</p>
           <div class="stack" id="stack"></div>
         </div>
 
-        <!-- 3. grupos -->
+        <!-- 4. grupos -->
         <div class="page" data-title="Grupos">
           <h2 class="ptitle">O que resta por grupo</h2>
           <p class="small muted">Toque num grupo para ver as categorias.</p>
           <div class="list" id="groups"></div>
         </div>
 
-        <!-- 4. movimentos -->
+        <!-- 5. movimentos -->
         <div class="page" data-title="Movimentos">
           <h2 class="ptitle">Movimentos do mês</h2>
           <p class="small muted">Toque num movimento para ver os detalhes.</p>
