@@ -27,7 +27,7 @@
   const eur0 = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
   const eur2 = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 });
 
-  const APP_VERSION = 'v7';   // igual a VERSION em sw.js
+  const APP_VERSION = 'v8';   // igual a VERSION em sw.js
   let data = null;          // conteúdo decifrado (só em memória)
   let sessionKey = null;    // { key, salt } usada nesta sessão
   let pending = null;       // ficheiro escolhido à espera da frase-passe
@@ -196,7 +196,9 @@
     data = null;
     $('groups').replaceChildren();
     $('recent').replaceChildren();
-    for (const id of ['stack', 'annual-stack', 'annual-months', 'goals']) $(id).replaceChildren();
+    for (const id of ['stack', 'annual-stack', 'annual-months', 'goals', 'sim-body']) $(id).replaceChildren();
+    sim = null;
+    $('sim-title').textContent = 'Simular';
     $('annual-title').textContent = 'O ano';
     for (const id of ['month', 'updated', 'left', 'spent', 'budget', 'perday', 'pace', 'year-pm', 'year-sub', 'strip-text', 'foot']) {
       $(id).textContent = '—';
@@ -310,6 +312,7 @@
     }
 
     renderAnnual(d, card);
+    renderSim(d);
 
     // ---- grupos
     const gl = $('groups');
@@ -447,6 +450,234 @@
       gl.appendChild(r);
     });
     if (!(d.goals || []).length) gl.appendChild(el('div', 'empty', 'Ainda não há metas nem projetos com custo. Crie-os no Ledger, em Orçamento.'));
+  }
+
+  // ---------------------------------------------------------------- simulador (só no telemóvel; nada é gravado)
+  let sim = null;      // rascunho do simulador: volta ao início quando abre outro ficheiro ou carrega em Repor
+  let simSrc = null;   // o ficheiro de onde veio o rascunho
+  const num = (s) => {
+    const v = Number(String(s).replace(/\s|€/g, '').replace(',', '.'));
+    return Number.isFinite(v) && v >= 0 ? v : 0;
+  };
+  const monthsTo = (iso) => {   // meses que faltam até à data (o mês atual conta; pelo menos 1)
+    const t = new Date();
+    return Math.max(1, (Number(iso.slice(0, 4)) - t.getFullYear()) * 12 + Number(iso.slice(5, 7)) - 1 - t.getMonth());
+  };
+  const perMonth = (goal, have, iso) => {
+    const left = Math.max(0, goal - have);
+    return left ? Math.ceil(left / monthsTo(iso) - 1e-9) : 0;
+  };
+  function spreadCut(need, groups) {   // igual ao Ledger: em proporção do orçamento, em euros certos
+    need = Math.max(0, Math.ceil(need - 1e-6));
+    groups = groups.filter((g) => g.v >= 1).map((g) => ({ k: g.k, v: Math.floor(g.v) }));
+    const total = groups.reduce((s, g) => s + g.v, 0);
+    const take = Math.min(need, total);
+    const cuts = {};
+    let acc = 0;
+    let done = 0;
+    for (const g of groups) {
+      acc += g.v;
+      const upto = Math.floor((take * acc) / total);
+      cuts[g.k] = upto - done;
+      done = upto;
+    }
+    return [cuts, need - take];
+  }
+  function numInput(value, onChange, label) {
+    const i = el('input', 'num');
+    i.type = 'text';
+    i.inputMode = 'decimal';
+    i.autocomplete = 'off';
+    i.value = String(Math.round(value));
+    i.setAttribute('aria-label', label);
+    i.addEventListener('input', () => onChange(num(i.value)));
+    i.addEventListener('focus', () => i.select());
+    return i;
+  }
+  function renderSim(d) {
+    const body = $('sim-body');
+    body.replaceChildren();
+    if (!d.sim) {
+      $('sim-title').textContent = 'Simular';
+      $('sim-sub').textContent = 'Este ficheiro ainda não traz o simulador. Abra o Ledger atualizado no computador e depois toque em ↻ para abrir o ficheiro novo.';
+      return;
+    }
+    $('sim-title').textContent = `Simular ${d.sim.ny}`;
+    $('sim-sub').textContent = 'Experimente valores. Nada fica gravado: para mudar o orçamento, use o Ledger no computador.';
+    if (priv) {
+      body.appendChild(el('div', 'empty', 'Os valores estão escondidos. Toque no olho, em cima, para simular.'));
+      return;
+    }
+    if (!sim || simSrc !== d) {
+      simSrc = d;
+      sim = JSON.parse(JSON.stringify(d.sim));
+      for (const g of sim.groups) g.base = g.b;
+    }
+    const s = sim;
+    const outs = [];   // funções que refazem os textos quando um número muda (sem refazer os campos)
+    const update = () => outs.forEach((f) => f());
+
+    body.appendChild(el('p', 'sub-h', 'Rendimento por mês'));
+    const ri = el('div', 'sim-in');
+    ri.append(numInput(s.inc, (v) => { s.inc = v; update(); }, 'Rendimento mensal'), el('span', '', `€ · média real ${money(s.incAvg)}`));
+    body.appendChild(ri);
+
+    // poupanças
+    body.appendChild(el('p', 'sub-h', 'Poupanças por mês'));
+    const sl = el('div', 'list');
+    body.appendChild(sl);
+    s.items.forEach((it, k) => {
+      const r = el('div', 'row');
+      const b = el('div', 'body');
+      const line = el('div', 'sub');
+      const inp = el('div', 'sim-in');
+      const per = numInput(it.a, (v) => { it.a = v; update(); }, `${it.n}: por mês`);
+      inp.append(per, el('span', '', '€/mês'));
+      if (it.left == null) {   // as metas e os projetos já sabem quanto têm
+        inp.append(el('span', '', 'já tem'), numInput(it.have || 0, (v) => {
+          it.have = v;
+          if (it.goal) { it.a = perMonth(it.goal, v, it.date); per.value = String(it.a); }
+          update();
+        }, `${it.n}: já tem`), el('span', '', '€'));
+      }
+      outs.push(() => {
+        const left = it.left != null ? it.left : it.goal ? Math.max(0, it.goal - (it.have || 0)) : null;
+        const until = it.left != null ? it.until : it.goal ? it.date : null;
+        let t;
+        let bad = false;
+        if (left != null && !left) t = 'Já tem o valor todo';
+        else if (left != null) {
+          const need = until ? perMonth(left, 0, until) : 0;
+          t = `${it.goal && it.left == null ? `Objetivo ${money(it.goal)} · ` : ''}faltam ${money(left)}`;
+          if (until) t += ` até ${dateLabel(until)} (${money(need)}/mês)`;
+          bad = !!until && it.a < need;
+        } else {
+          const end = (it.have || 0) + it.a * monthsTo(`${s.ny}-12-01`);
+          t = end ? `Em dez ${s.ny} terá ${money(end)}` : '';
+        }
+        line.textContent = t;
+        line.className = `sub${bad ? ' bad' : ''}`;
+      });
+      b.append(el('div', 'name', it.n), inp, line);
+      const x = el('button', 'xbtn', '×');
+      x.type = 'button';
+      x.setAttribute('aria-label', `Tirar ${it.n}`);
+      x.addEventListener('click', () => { s.items.splice(k, 1); renderSim(d); });
+      r.append(tile('target', k), b, x);
+      sl.appendChild(r);
+    });
+    if (!s.items.length) sl.appendChild(el('div', 'empty', 'Ainda sem poupanças. Acrescente uma em baixo.'));
+
+    // nova poupança: com valor por mês, ou com objetivo e data (o valor por mês é calculado)
+    const add = el('div', 'sim-add');
+    const nm = el('input', 'txt');
+    nm.placeholder = 'Nova poupança (ex.: férias)';
+    nm.setAttribute('aria-label', 'Nome da nova poupança');
+    const f = (lbl, inputEl) => { const l = el('label', '', lbl); l.appendChild(inputEl); return l; };
+    const mk = (ph) => { const i = el('input', 'num'); i.type = 'text'; i.inputMode = 'decimal'; i.placeholder = ph; return i; };
+    const ga = mk('opcional');
+    const gh = mk('0');
+    const gd = el('input', 'num');
+    gd.type = 'month';
+    const gp = mk('0');
+    const two1 = el('div', 'two');
+    two1.append(f('Valor a atingir (€)', ga), f('Até quando', gd));
+    const two2 = el('div', 'two');
+    two2.append(f('Já tem (€)', gh), f('Por mês (€)', gp));
+    const hint = el('div', 'sub');
+    const calc = () => {
+      const goal = num(ga.value);
+      if (goal && gd.value) {
+        const v = perMonth(goal, num(gh.value), `${gd.value}-01`);
+        gp.value = String(v);
+        hint.textContent = `Pôr de parte ${money(v)} por mês durante ${monthsTo(`${gd.value}-01`)} meses`;
+      } else hint.textContent = goal ? 'Escolha até quando, para calcular o valor por mês.' : '';
+    };
+    for (const i of [ga, gh, gd]) i.addEventListener('input', calc);
+    const ab = el('button', 'btn', 'Acrescentar à simulação');
+    ab.type = 'button';
+    ab.addEventListener('click', () => {
+      const n = nm.value.trim();
+      if (!n) return toast('Escreva o nome da poupança');
+      if (s.items.some((x) => x.n.toLowerCase() === n.toLowerCase())) return toast(`"${n}" já está na lista`);
+      const goal = num(ga.value);
+      if (goal && !gd.value) return toast('Escolha até quando quer juntar o dinheiro');
+      const date = goal ? `${gd.value}-${String(new Date(Number(gd.value.slice(0, 4)), Number(gd.value.slice(5, 7)), 0).getDate()).padStart(2, '0')}` : null;
+      if (date && date < new Date().toISOString().slice(0, 10)) return toast('Essa data já passou');
+      s.items.push({ n, a: goal ? perMonth(goal, num(gh.value), date) : num(gp.value), have: num(gh.value), goal: goal || null, date, left: null, until: null });
+      renderSim(d);
+    });
+    add.append(nm, two1, two2, hint, ab);
+    body.appendChild(add);
+
+    // orçamento por grupo, com Fixo (não entra nos cortes)
+    body.appendChild(el('p', 'sub-h', 'Orçamento por mês'));
+    const gl = el('div', 'list');
+    body.appendChild(gl);
+    const gOut = [];
+    for (const g of s.groups) {
+      const r = el('div', 'row');
+      const b = el('div', 'body');
+      const inp = el('div', 'sim-in');
+      const cut = el('div', 'sub');
+      const fx = el('label', 'fx');
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = g.fx;
+      cb.addEventListener('change', () => { g.fx = cb.checked; update(); });
+      fx.append(cb, el('span', '', 'Fixo'));
+      inp.append(numInput(g.b, (v) => { g.b = v; update(); }, `${g.n}: orçamento`), el('span', '', '€'), fx);
+      gOut.push([g, cut]);
+      b.append(el('div', 'name', g.n), inp, cut);
+      r.append(tile(g.i, g.c), b);
+      gl.appendChild(r);
+    }
+
+    // resultado
+    const res = el('div', 'sim-res');
+    const big = el('div', 'big');
+    const sub = el('div', 'sub');
+    const yr = el('p', 'small');
+    const pace = el('p', 'note');
+    res.append(big, sub, yr, pace);
+    body.appendChild(res);
+    const btns = el('div', 'sim-btns');
+    const cutB = el('button', 'btn primary', 'Aplicar cortes');
+    cutB.type = 'button';
+    const reset = el('button', 'btn', 'Repor');
+    reset.type = 'button';
+    btns.append(cutB, reset);
+    body.appendChild(btns);
+    body.appendChild(el('p', 'note', 'O corte é repartido pelos grupos que não estão marcados como Fixo, em proporção do orçamento. Ao abrir outro ficheiro, o simulador volta ao início.'));
+    let cuts = {};
+    outs.push(() => {
+      const bud = s.groups.reduce((t, g) => t + g.b, 0);
+      const want = s.items.reduce((t, x) => t + x.a, 0);
+      const per = s.inc - bud;
+      const free = per - want;
+      const [c, rest] = spreadCut(-free, s.groups.filter((g) => !g.fx).map((g) => ({ k: g.n, v: g.b })));
+      cuts = c;
+      for (const [g, lb] of gOut) {
+        const k = cuts[g.n] || 0;
+        lb.textContent = k ? `Cortar ${money(k)} · fica ${money(g.b - k)}` : `Média ${money(g.avg)}`;
+        lb.className = `sub${k ? ' bad' : ''}`;
+      }
+      big.textContent = free < 0 ? `Falta cortar ${money(-free)}/mês` : want ? `Cabe, sobram ${money(free)}/mês` : `Ficam ${money(free)}/mês por destinar`;
+      big.className = `big ${free < 0 ? 'bad' : 'good'}`;
+      sub.textContent = `Rendimento ${money(s.inc)} − orçamento ${money(bud)} − poupanças ${money(want)}`
+        + (rest ? `. Mesmo cortando tudo o que não é fixo, faltam ${money(rest)}/mês.` : '');
+      yr.textContent = `Em ${s.ny} poupa ${money(per * 12)} (${s.inc ? Math.round((per / s.inc) * 100) : 0} % do rendimento)`;
+      const diff = per * 12 - (s.incAvg - s.expAvg) * 12;
+      pace.textContent = `${signed(diff)} face ao ritmo atual (${signed((s.incAvg - s.expAvg) * 12)} num ano)`;
+      cutB.hidden = !Object.values(cuts).some(Boolean);
+    });
+    cutB.addEventListener('click', () => {
+      for (const g of s.groups) g.b -= cuts[g.n] || 0;
+      renderSim(d);
+      toast('Cortes aplicados na simulação');
+    });
+    reset.addEventListener('click', () => { sim = null; renderSim(d); toast('Simulador reposto'); });
+    update();
   }
 
   // ---------------------------------------------------------------- páginas (deslizar) e separadores
