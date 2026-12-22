@@ -10,11 +10,13 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#c4c9b0" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#1c2019" media="(prefers-color-scheme: dark)">
+  <script src="look.js"></script>
   <title>Ledger móvel</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="themes.css">
 </head>
 <body>
   <main id="app">
@@ -54,6 +56,7 @@
       <header class="top">
         <span class="mark">L</span>
         <div class="actions">
+          <button class="round" id="btn-look" type="button" aria-label="Aparência"><span data-i="palette"></span></button>
           <button class="round" id="btn-private" type="button" aria-label="Ocultar valores"><span data-i="eye"></span></button>
           <button class="round" id="btn-refresh" type="button" aria-label="Abrir ficheiro mais recente"><span data-i="reload"></span></button>
           <button class="round" id="btn-lock" type="button" aria-label="Bloquear"><span data-i="shield"></span></button>

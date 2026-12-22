@@ -2,8 +2,8 @@
    Cópia guardada primeiro: a app abre sempre a partir do telemóvel, mesmo que o site deixe de existir.
    Versões novas: o browser verifica este ficheiro quando há rede (ou ao tocar em "Procurar atualização");
    se VERSION mudou, instala a nova cópia e a app avisa para recarregar. */
-const VERSION = 'ledger-movel-v8';
-const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.json',
+const VERSION = 'ledger-movel-v9';
+const SHELL = ['./', 'index.html', 'app.css', 'themes.css', 'look.js', 'app.js', 'manifest.json',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 const SHELL_PATHS = new Set(SHELL.map((u) => new URL(u, self.location).pathname));

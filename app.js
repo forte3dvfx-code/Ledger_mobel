@@ -19,6 +19,7 @@
     receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
     arrow: '<path d="M7 17L17 7M8 7h9v9"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    palette: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.3-1.7-.4-1 .3-2.3 1.6-2.3H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15.5" cy="7.5" r="1.2"/>',
   };
   const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro',
     'outubro', 'novembro', 'dezembro'];
@@ -27,7 +28,7 @@
   const eur0 = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
   const eur2 = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 });
 
-  const APP_VERSION = 'v8';   // igual a VERSION em sw.js
+  const APP_VERSION = 'v9';   // igual a VERSION em sw.js
   let data = null;          // conteúdo decifrado (só em memória)
   let sessionKey = null;    // { key, salt } usada nesta sessão
   let pending = null;       // ficheiro escolhido à espera da frase-passe
@@ -213,6 +214,7 @@
 
   function render() {
     const d = data;
+    if (window.LedgerLook) LedgerLook.setFromFile(d.look);   // o aspeto do computador, se não escolheu outro aqui
     const [y, m] = d.month.split('-').map(Number);
     const now = new Date();
     const curKey = now.getFullYear() * 12 + now.getMonth();
@@ -303,6 +305,13 @@
     if (d.income != null) {
       const saved = d.income - d.spent;
       card('k1', 'Recebido este mês', `Poupança ${money(saved)}`, d.income, '€', 'income');
+    }
+    if (d.avail) {   // recebido − pagamento do cartão de crédito (o extrato do mês anterior)
+      const a = d.avail;
+      const sub = !a.income ? 'Ainda sem rendimentos este mês' : a.card
+        ? `Depois do cartão${a.expected ? ' (previsto)' : ''}: −${money(a.card)}` : 'Sem pagamento do cartão este mês';
+      const c = card('k3', 'Rendimento disponível', sub, Math.abs(a.available), '€', 'income');
+      if (a.available < 0 && !priv) c.querySelector('.v').prepend('−');
     }
     card('k2', 'Gasto este mês', d.avg != null ? `Média mensal ${money(d.avg)}` : `${d.recent.length} movimentos`, d.spent, '€', 'spent');
     if (d.wealth) {
@@ -430,7 +439,7 @@
       const r = el('div', 'row');
       const b = el('div', 'body');
       b.append(el('div', 'name', cap(MONTHS[Number(x.m.slice(5, 7)) - 1])), bar(x.e / max, 4, null),
-        el('div', 'sub', `recebido ${money(x.i)} · gasto ${money(x.e)}`));
+        el('div', 'sub', `recebido ${money(x.i)}${x.c ? ` · cartão −${money(x.c)}` : ''} · gasto ${money(x.e)}`));
       r.append(b, el('span', `amt ${x.i >= x.e ? 'good' : 'bad'}`, signed(x.i - x.e)));
       ml.appendChild(r);
     }
@@ -762,6 +771,11 @@
       title = 'Recebido este mês';
       body.append(big(d.income), el('p', 'cap', monthLabel(d.month)));
       const saved = d.income - d.spent;
+      if (d.avail) {
+        const a = d.avail;
+        body.append(kvRow(a.expected ? 'Pagamento do cartão (previsto)' : 'Pagamento do cartão', a.card ? `−${money(a.card)}` : '—'),
+          kvRow('Rendimento disponível', money(a.available), a.available >= 0 ? 'good' : 'bad'));
+      }
       body.append(kvRow('Gasto do orçamento', money(d.spent)),
         kvRow('Poupança', money(saved), saved >= 0 ? 'good' : 'bad'),
         kvRow('Taxa de poupança', d.income > 0 ? `${Math.round((saved / d.income) * 100)} %` : '—'));
@@ -877,6 +891,9 @@
         body.appendChild(el('p', 'note', '(12 × orçamento mensal − tudo o que já está gasto ou comprometido no ano) ÷ meses que faltam. '
           + 'O ritmo é a média mensal de cada categoria nos meses já registados.'));
       } else body.appendChild(el('p', 'note', 'Defina o orçamento por grupo no Ledger para ver este cálculo.'));
+    } else if (kind === 'look') {
+      title = 'Aparência';
+      lookOptions(body);
     } else if (kind === 'move') {
       const r = arg;
       title = r.c;
@@ -887,6 +904,42 @@
       body.appendChild(el('p', 'note', 'As notas das despesas não vêm para o telemóvel.'));
     }
     $('sheet-title').textContent = title;
+  }
+
+  // aspeto: estrutura, paleta e tema (ficam neste telemóvel; sem escolha, como no computador)
+  function lookOptions(body) {
+    const L = window.LedgerLook;
+    const c = L.current();
+    const group = (title, list, key, swatch) => {
+      body.appendChild(el('p', 'sub-h', title));
+      const box = el('div', 'opts');
+      for (const [k, name, a, b] of list) {
+        const o = el('button', `opt${c[key] === k ? ' on' : ''}`);
+        o.type = 'button';
+        if (swatch) {
+          const sw = el('span', 'sw');
+          for (const col of [a, b]) { const i = el('i'); i.style.background = col; sw.appendChild(i); }
+          o.appendChild(sw);
+        }
+        o.append(name);
+        o.addEventListener('click', () => { L.set({ [key]: k }); fillSheet('look'); });
+        box.appendChild(o);
+      }
+      body.appendChild(box);
+    };
+    group('Estrutura', L.LAYOUTS, 'layout');
+    group('Paleta', L.PALETTES, 'palette', true);
+    group('Tema', L.MODES, 'mode');
+    body.appendChild(el('p', 'look-note', c.own ? 'Escolhido neste telemóvel.'
+      : L.hasFile() ? 'Igual ao Ledger do computador.' : 'O de origem da app.'));
+    if (c.own) {
+      const b = el('button', 'btn');
+      b.type = 'button';
+      b.style.marginTop = '12px';
+      b.textContent = 'Usar o do computador';
+      b.addEventListener('click', () => { L.useComputer(); fillSheet('look'); });
+      body.appendChild(b);
+    }
   }
 
   function openSheet(kind, arg) {
@@ -1060,6 +1113,7 @@
     $('unlock').addEventListener('submit', onUnlock);
     $('btn-lock').addEventListener('click', lock);
     $('forget').addEventListener('click', forget);
+    $('btn-look').addEventListener('click', () => openSheet('look'));
     $('btn-private').addEventListener('click', () => {
       priv = !priv;
       try { localStorage.setItem('ledger-private', priv ? '1' : '0'); } catch (e) { /* sem armazenamento */ }
